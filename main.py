@@ -5,7 +5,7 @@ import json
 import aioesphomeapi
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 from typing import List, Optional
 
@@ -82,6 +82,7 @@ class EspSendRequest(BaseModel):
     color_r: int = 0
     color_g: int = 255
     color_b: int = 102
+    save: bool = False             # True = salva anche nella flash (solo firmware con l'argomento "salva")
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -299,20 +300,26 @@ async def esp_send(body: EspSendRequest):
         print(f"[ESP SEND] Lunghezza HEX: {len(body.hex_stream)}")
 
         try:
-            await cli.execute_service(target, {
+            confirmed, rtt = await call_service(cli, target, {
                 "hex_data": body.hex_stream,
                 "color_r": body.color_r,
                 "color_g": body.color_g,
                 "color_b": body.color_b,
-            })
-            print("[ESP SEND] Servizio completato")
+                "salva": bool(body.save),      # i firmware senza questo argomento lo ignorano
+            }, timeout=UPLOAD_ACK_TIMEOUT)
+            print("[ESP SEND] Servizio completato (%s)" % (
+                "confermato dalla board in %.0f ms" % rtt if confirmed else "nessuna conferma: il firmware non risponde"))
         except Exception as e:
             print(f"[ESP SEND] ERRORE durante execute_service: {type(e).__name__}: {e}")
             raise
 
-        return {"ok": True, "bytes": len(body.hex_stream) // 2}
+        return {"ok": True, "bytes": len(body.hex_stream) // 2, "confirmed": confirmed}
     except HTTPException:
         raise
+    except BoardRejected as e:
+        raise HTTPException(422, "La board ha rifiutato i dati: %s" % e)
+    except asyncio.TimeoutError:
+        raise HTTPException(504, "La board non ha confermato entro %g s" % UPLOAD_ACK_TIMEOUT)
     except aioesphomeapi.InvalidAuthAPIError:
         raise HTTPException(401, "Chiave API errata")
     except aioesphomeapi.ResolveAPIError:
@@ -331,9 +338,27 @@ STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
-@app.get("/")
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def app_version():
+    """Versione dell'installazione, dal file VERSION (aggiornato da publish-public.sh --version)."""
+    try:
+        with open(os.path.join(BASE_DIR, "VERSION"), encoding="utf-8") as f:
+            return f.read().strip() or "dev"
+    except OSError:
+        return "dev"
+
+
+@app.get("/", response_class=HTMLResponse)
 def root():
-    return FileResponse(os.path.join(STATIC_DIR, "index.html"))
+    with open(os.path.join(STATIC_DIR, "index.html"), encoding="utf-8") as f:
+        return f.read().replace("__APP_VERSION__", app_version())
+
+
+@app.get("/api/version")
+def version():
+    return {"version": app_version()}
 
 
 # ── Bozze (draft) e salvataggio definitivo ───────────────────────────────────
@@ -449,9 +474,10 @@ import asyncio
 import ipaddress
 import re
 import time
+from collections import deque
 from fastapi import WebSocket
 
-STREAM_PROTO = 4
+STREAM_PROTO = 5        # 5: aggiunge la conferma di ricezione (campo "ack" in open/ready, statistiche in "sent")
 STREAM_SERVICE = os.environ.get("STREAM_SERVICE", "mostra_frame")
 COLOR_SERVICE = os.environ.get("COLOR_SERVICE", "mostra_frame_colore")
 STOP_SERVICE = os.environ.get("STOP_SERVICE", "ferma_stream")
@@ -463,6 +489,37 @@ HEX_FRAME = re.compile(r"(?:[0-9a-fA-F]{16}|[0-9a-fA-F]{64})")
 # 4bpp: 8x8 = 32 byte; 32x8 e 16x16 = 128 byte per frame.
 HEX_PIX = re.compile(r"(?:[0-9a-fA-F]{64}|[0-9a-fA-F]{256})")
 HEX_PAL = re.compile(r"[0-9a-fA-F]{96}")        # palette: 16 colori RRGGBB
+
+# Conferma di ricezione: richiede ESPHome >= 2025.12 sulla board (supports_response sull'azione).
+ACK_TIMEOUT = float(os.environ.get("ACK_TIMEOUT", "2.0"))                  # s, per frame in streaming
+UPLOAD_ACK_TIMEOUT = float(os.environ.get("UPLOAD_ACK_TIMEOUT", "10.0"))   # s, per i caricamenti
+
+
+class BoardRejected(Exception):
+    """La board ha ricevuto la chiamata ma l'ha rifiutata (dati non validi, flash piena...)."""
+
+
+def supports_ack(svc):
+    """True se l'azione sulla board può rispondere (supports_response diverso da NONE)."""
+    return svc is not None and int(getattr(svc, "supports_response", 0) or 0) != 0
+
+
+async def call_service(cli, svc, data, ack=True, timeout=ACK_TIMEOUT):
+    """Chiama un servizio ESPHome.
+
+    Con ack=True e un'azione che risponde attende la conferma della board: ritorna
+    (True, rtt_ms), oppure solleva BoardRejected / asyncio.TimeoutError.
+    Altrimenti (ack=False, oppure firmware senza risposte) invia e basta: (False, None).
+    """
+    if ack and supports_ack(svc):
+        t0 = time.monotonic()
+        resp = await cli.execute_service(svc, data, return_response=False, timeout=timeout)
+        rtt = (time.monotonic() - t0) * 1000.0
+        if resp is not None and not resp.success:
+            raise BoardRejected(resp.error_message or "motivo non indicato")
+        return True, rtt
+    await cli.execute_service(svc, data)
+    return False, None
 
 def esp_error(e):
     if isinstance(e, aioesphomeapi.InvalidAuthAPIError):
@@ -482,8 +539,10 @@ def clamp8(v):
 class EspLink:
     """Connessione persistente a un dispositivo ESPHome (colore singolo o multiplo)."""
 
-    def __init__(self, ip, port, key, color=False):
+    def __init__(self, ip, port, key, color=False, ack=False):
         self.ip, self.port, self.key, self.color = ip, port, key, color
+        self.ack_wanted = ack       # modalità "misura": attende la conferma a ogni frame
+        self.acks = False           # l'azione sulla board sa rispondere?
         self.cli = None
         self.svc = None
         self.stop_svc = None
@@ -502,38 +561,31 @@ class EspLink:
             await cli.disconnect()
             raise RuntimeError("Servizio '%s' non trovato sulla board" % want)
         self.cli, self.svc = cli, svc
+        self.acks = supports_ack(svc)
         self.stop_svc = next((s for s in services[1] if s.name == STOP_SERVICE), None)
         self.last_pal = None
 
+    @property
+    def ack_active(self):
+        return self.ack_wanted and self.acks
+
     async def send(self, hex_data, r, g, b):
-
-        print(
-            f"[ESP SEND] HEX={len(hex_data)} "
-            f"BYTE={len(hex_data)//2} "
-            f"PRIMI={hex_data[:32]}"
-        )
-
         if self.cli is None:
             await self.open()
-
-        await self.cli.execute_service(
-            self.svc,
-            {
-                "hex_data": hex_data,
-                "color_r": r,
-                "color_g": g,
-                "color_b": b,
-            },
-        )
+        return await call_service(
+            self.cli, self.svc,
+            {"hex_data": hex_data, "color_r": r, "color_g": g, "color_b": b},
+            ack=self.ack_wanted, timeout=ACK_TIMEOUT)
 
     async def send_color(self, pix, pal):
         if self.cli is None:
             await self.open()
         # la palette viaggia solo quando cambia (stringa vuota = "mantieni quella di prima")
-        await self.cli.execute_service(
-            self.svc, {"hex_data": pix, "palette": pal if pal != self.last_pal else ""}
-        )
-        self.last_pal = pal
+        res = await call_service(
+            self.cli, self.svc, {"hex_data": pix, "palette": pal if pal != self.last_pal else ""},
+            ack=self.ack_wanted, timeout=ACK_TIMEOUT)
+        self.last_pal = pal          # solo dopo l'esito: se la board rifiuta, la palette si rimanda
+        return res
 
     async def restore(self):
         """Fine streaming: la board torna all'animazione/effetto di prima."""
@@ -561,7 +613,7 @@ class ColorSendRequest(BaseModel):
     frames: List[str]
     palette: str                   # 96 cifre: 16 colori RRGGBB
     fps: int = 8
-    save: bool = True              # True = salva anche nella flash della scheda
+    save: bool = False             # True = salva anche nella flash della scheda (consuma la flash)
 
 
 @app.post("/api/esp/send_color")
@@ -603,16 +655,22 @@ async def esp_send_color(body: ColorSendRequest):
         target = next((s for s in services[1] if s.name == COLOR_LOAD_SERVICE), None)
         if target is None:
             raise HTTPException(404, "Servizio '%s' non trovato: hai aggiornato il firmware?" % COLOR_LOAD_SERVICE)
-        await cli.execute_service(target, {
+        confirmed, rtt = await call_service(cli, target, {
             "hex_data": "".join(f.lower() for f in body.frames),
             "palette": body.palette.lower(),
             "fps": max(1, min(30, int(body.fps))),
             "salva": bool(body.save),
-        })
-        print("send_color: %d frame (%d byte) verso %s, salva=%s" % (n, total_bytes, body.ip, body.save))
-        return {"ok": True, "frames": n, "bytes": total_bytes}
+        }, timeout=UPLOAD_ACK_TIMEOUT)
+        print("send_color: %d frame (%d byte) verso %s, salva=%s, %s" % (
+            n, total_bytes, body.ip, body.save,
+            "confermato in %.0f ms" % rtt if confirmed else "nessuna conferma (firmware senza risposte)"))
+        return {"ok": True, "frames": n, "bytes": total_bytes, "confirmed": confirmed}
     except HTTPException:
         raise
+    except BoardRejected as e:
+        raise HTTPException(422, "La board ha rifiutato i dati: %s" % e)
+    except asyncio.TimeoutError:
+        raise HTTPException(504, "La board non ha confermato entro %g s" % UPLOAD_ACK_TIMEOUT)
     except aioesphomeapi.InvalidAuthAPIError:
         raise HTTPException(401, "Chiave API errata")
     except aioesphomeapi.ResolveAPIError:
@@ -633,7 +691,34 @@ async def esp_stream(ws: WebSocket):
     latest = None                 # ultimo frame richiesto: i frame vecchi si scartano
     wake = asyncio.Event()
     tasks = {}
-    stats = {"sent": 0, "report": 0.0}
+    stats = {"sent": 0, "report": 0.0, "dropped": 0, "acked": 0, "rejected": 0,
+             "timeouts": 0, "rtt_last": 0.0, "last_err": 0.0}
+    rtts = deque(maxlen=100)      # ultimi RTT misurati (ms)
+
+    def reset_stats():
+        for k in ("sent", "dropped", "acked", "rejected", "timeouts"):
+            stats[k] = 0
+        stats["rtt_last"] = 0.0
+        rtts.clear()
+
+    def offer(item):
+        """Propone il prossimo frame: se il precedente non è ancora partito viene scartato (e contato)."""
+        nonlocal latest
+        if latest is not None:
+            stats["dropped"] += 1
+        latest = item
+        wake.set()
+
+    def report():
+        msg = {"type": "sent", "n": stats["sent"], "dropped": stats["dropped"]}
+        if link is not None and link.ack_active and rtts:
+            r = sorted(rtts)
+            msg.update({
+                "acked": stats["acked"], "rejected": stats["rejected"], "timeouts": stats["timeouts"],
+                "rtt_last": round(stats["rtt_last"], 1), "rtt_avg": round(sum(r) / len(r), 1),
+                "rtt_p95": round(r[int(0.95 * (len(r) - 1))], 1), "rtt_max": round(r[-1], 1),
+            })
+        return msg
 
     async def bad(detail):
         print("stream: scartato:", detail)
@@ -652,32 +737,47 @@ async def esp_stream(ws: WebSocket):
                 continue
             try:
                 if item[0] == "c":
-                    await link.send_color(item[1], item[2])
+                    confirmed, rtt = await link.send_color(item[1], item[2])
                 else:
-                    await link.send(*item[1:])
+                    confirmed, rtt = await link.send(*item[1:])
                 stats["sent"] += 1
+                if confirmed:
+                    stats["acked"] += 1
+                    stats["rtt_last"] = rtt
+                    rtts.append(rtt)
                 if stats["sent"] == 1:
                     print("stream: primo frame consegnato alla board (%s)" % ("colore" if item[0] == "c" else "singolo"))
                 now = time.monotonic()
-                if now - stats["report"] >= 1.0:          # al massimo un aggiornamento al secondo
+                if now - stats["report"] >= (0.5 if link.ack_active else 1.0):
                     stats["report"] = now
-                    await ws.send_json({"type": "sent", "n": stats["sent"]})
+                    await ws.send_json(report())
+            except BoardRejected as e:                  # il collegamento è a posto: resta aperto
+                stats["rejected"] += 1
+                now = time.monotonic()
+                if now - stats["last_err"] >= 1.0:       # al massimo un avviso al secondo
+                    stats["last_err"] = now
+                    try:
+                        await ws.send_json({"type": "error", "detail": "La board ha rifiutato il frame: %s" % e})
+                    except Exception:
+                        return
             except Exception as e:
+                timed_out = isinstance(e, asyncio.TimeoutError)
+                if timed_out:
+                    stats["timeouts"] += 1
                 await link.close()          # si riapre da solo al frame successivo
                 try:
-                    await ws.send_json({"type": "error", "detail": esp_error(e)})
+                    await ws.send_json({"type": "error", "detail":
+                        ("La board non ha confermato entro %g s" % ACK_TIMEOUT) if timed_out else esp_error(e)})
                 except Exception:
                     return
                 await asyncio.sleep(1)
 
     async def player(items, fps, loop):
-        nonlocal latest
         period = 1.0 / fps
         nxt = time.monotonic()
         i = 0
         while True:
-            latest = items[i]
-            wake.set()
+            offer(items[i])
             i += 1
             if i >= len(items):
                 if not loop:
@@ -719,12 +819,14 @@ async def esp_stream(ws: WebSocket):
                     matrix_width, matrix_height = None, None
                 link = EspLink(ip, int(msg.get("port") or 6053),
                                msg.get("key") or os.environ.get("ESP_API_KEY", ""),
-                               bool(msg.get("color")))
+                               bool(msg.get("color")), ack=bool(msg.get("ack")))
                 try:
                     await link.open()
-                    stats["sent"] = 0
-                    print("stream: aperto verso %s (%s)" % (ip, "colore" if link.color else "singolo"))
-                    await ws.send_json({"type": "ready", "color": link.color, "proto": STREAM_PROTO})
+                    reset_stats()
+                    print("stream: aperto verso %s (%s%s)" % (ip, "colore" if link.color else "singolo",
+                          ", con conferma" if link.ack_active else ""))
+                    await ws.send_json({"type": "ready", "color": link.color, "proto": STREAM_PROTO,
+                                        "ack": link.ack_active, "ack_supported": link.acks})
                 except Exception as e:
                     link = None
                     print("stream: apertura fallita:", esp_error(e))
@@ -743,8 +845,7 @@ async def esp_stream(ws: WebSocket):
                     await bad("Frame monocromatico non valido per la dimensione della matrice")
                     continue
                 stop_player()
-                latest = ("m", h, clamp8(msg.get("r")), clamp8(msg.get("g")), clamp8(msg.get("b")))
-                wake.set()
+                offer(("m", h, clamp8(msg.get("r")), clamp8(msg.get("g")), clamp8(msg.get("b"))))
 
             elif kind == "cframe":                      # colore multiplo
                 pix, pal = str(msg.get("pix", "")), str(msg.get("pal", ""))
@@ -759,8 +860,7 @@ async def esp_stream(ws: WebSocket):
                     await bad("Frame a colori non valido per la dimensione della matrice")
                     continue
                 stop_player()
-                latest = ("c", pix.lower(), pal.lower())
-                wake.set()
+                offer(("c", pix.lower(), pal.lower()))
 
             elif kind == "play":
                 frames = msg.get("frames") or []

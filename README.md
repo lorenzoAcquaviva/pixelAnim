@@ -18,7 +18,7 @@ Pixels are serialized row-major, from the top-left, row by row. Monochrome uses 
 
 ## Run with Docker Compose
 
-1. Copy the example environment file:
+1. Copy the example environment file and adjust it (see [Configuration](#configuration)):
 
    ```sh
    cp .env.example .env
@@ -27,12 +27,34 @@ Pixels are serialized row-major, from the top-left, row by row. Monochrome uses 
 2. Start the application:
 
    ```sh
-   docker compose -f docker-compose.example.yml up -d --build
+   docker compose up -d --build
    ```
 
 3. Open [http://localhost:9900](http://localhost:9900).
 
-The SQLite database is stored in the named `pixelanim_data` volume. The example compose file is intentionally generic; adapt ports, volumes, user IDs, reverse-proxy labels, and networks to your own deployment. Do not replace an existing personal compose file blindly.
+The SQLite database is stored in the named `pixelanim_data` volume. `compose.yml` is intentionally generic; adapt ports, volumes, user IDs, reverse-proxy labels, and networks to your own deployment (for example in a `compose.override.yml`).
+
+## Configuration
+
+All settings are environment variables, read from `.env` by `compose.yml`:
+
+| Variable | Default | Description |
+|---|---|---|
+| `PIXELANIM_PORT` | `9900` | Host port of the web interface |
+| `TZ` | `Europe/Rome` | Container time zone |
+| `ESP_API_KEY` | *(empty)* | Fallback ESPHome API key (noise_psk), used when the key field in the UI is empty |
+| `STREAM_SERVICE` | `mostra_frame` | ESPHome service for monochrome live frames |
+| `COLOR_SERVICE` | `mostra_frame_colore` | ESPHome service for color live frames |
+| `STOP_SERVICE` | `ferma_stream` | ESPHome service that stops live streaming |
+| `COLOR_LOAD_SERVICE` | `carica_animazione_colore` | ESPHome service that uploads a color animation |
+| `MONO_MAX_BYTES` | `2048` | Monochrome animation buffer on the firmware (bytes) |
+| `COLOR_MAX_BYTES` | `8192` | Color animation buffer on the firmware (bytes) |
+| `ACK_TIMEOUT` | `2.0` | Seconds to wait for the board to confirm a streamed frame |
+| `UPLOAD_ACK_TIMEOUT` | `10.0` | Seconds to wait for the board to confirm an upload |
+
+`DB_PATH` (SQLite file, `/data/pixelanim.db` in the container) is set by `compose.yml`.
+
+Delivery confirmation requires ESPHome 2025.12 or later with `supports_response` on the action; older firmware keeps working without confirmation.
 
 ## ESPHome services
 
@@ -50,7 +72,11 @@ The backend keeps both saved animations and streaming endpoints. Streaming does 
 
 The application currently has **no built-in user authentication or authorization**. ESPHome API keys are powerful device credentials. Keep the service on a trusted LAN or protect it with an authenticated reverse proxy/VPN before allowing remote access. Do not expose port 9900 directly to the public Internet.
 
-Never commit `.env`, database files, logs, backups, or personal deployment configuration. The public repository should contain `.env.example` and `docker-compose.example.yml`, not local secrets or private infrastructure details. Check the full Git history before making an existing repository public: removing a secret from the latest files does not remove it from earlier commits.
+Never commit `.env`, database files, logs, backups, or personal deployment configuration. The public repository should contain `.env.example` and a generic `compose.yml`, not local secrets or private infrastructure details. Check the full Git history before making an existing repository public: removing a secret from the latest files does not remove it from earlier commits.
+
+## Versions
+
+Releases follow semantic versioning (`MAJOR.MINOR.PATCH`, still 0.x while the data format may change) and are tagged `vX.Y.Z`. The installed version is shown next to the title and returned by `GET /api/version`. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## Development
 

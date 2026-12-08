@@ -181,7 +181,9 @@
         const f = eng.layer(srcId, prev.i);
         
         let val = '—';
-        if (f && f.isNumericValue) {
+        if (f && f.textValue !== undefined) {
+          val = '"' + f.textValue + '"';
+        } else if (f && f.isNumericValue) {
           val = f.staticValue;
         } else if (f) {
           val = f(0, 0) || 0;

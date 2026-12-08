@@ -11,6 +11,22 @@
   const num = (v, d) => { v = parseFloat(v); return isFinite(v) ? v : (d || 0); };
   const clampCol = v => { v = Math.round(num(v, 1)); return v < 1 ? 1 : v > 15 ? 15 : v; };
 
+  function readVal(fnList, fallback) {
+    const f = first(fnList);
+    if (!f) return fallback;
+    if (f.textValue !== undefined) return String(f.textValue);
+    if (f.isNumericValue) return f.staticValue;
+    const v = f(0, 0);
+    return v !== undefined ? v : fallback;
+  }
+
+  function makeTextLayer(str) {
+    const s = String(str == null ? '' : str);
+    const fn = () => 0;
+    fn.textValue = s;
+    return fn;
+  }
+
   function drive(v0, speed, t, mode, range) {
     const d = speed * t;
     if (!(range > 0) || mode === 'continuo') return v0 + d;
@@ -145,7 +161,7 @@
   const first = list => list[0] || null;
 
   const NODES = {
-bitmap8x8: {
+    bitmap8x8: {
       title: 'Bitmap', group: 'Forme',
       ins: [{ id: 'x', label: 'x' }, { id: 'y', label: 'y' }],
       params: [
@@ -195,7 +211,7 @@ bitmap8x8: {
       title: 'PuntoXY', group: 'Forme',
       ins: [{ id: 'x', label: 'x' }, { id: 'y', label: 'y' }],
       params: [
-        { k: 'x', label: 'x', type: 'num', step: 1 }, 
+        { k: 'x', label: 'x', type: 'num', step: 1 },
         { k: 'y', label: 'y', type: 'num', step: 1 }
       ],
       def: c => ({ x: Math.floor(c.W / 2), y: Math.floor(c.H / 2) }),
@@ -214,6 +230,7 @@ bitmap8x8: {
         };
       }
     },
+
     linea: {
       title: 'Linea', group: 'Forme', ins: [],
       params: [
@@ -228,6 +245,7 @@ bitmap8x8: {
         return (x, y) => (distSeg(x, y, x1, y1, x2, y2) <= h ? col : 0);
       }
     },
+
     cerchio: {
       title: 'Cerchio', group: 'Forme',
       ins: [{ id: 'cx', label: 'x' }, { id: 'cy', label: 'y' }],
@@ -237,7 +255,7 @@ bitmap8x8: {
         { k: 'pieno', label: 'pieno', type: 'bool' }, { k: 'sp', label: 'spessore', type: 'num', step: 0.5 }
       ],
       def: c => ({ cx: (c.W - 1) / 2, cy: (c.H - 1) / 2, r: 3, pieno: true, sp: 1 }),
-      make(p, ins, t, ctx) {
+      make(p, ins) {
         const fX = first(ins.cx), fY = first(ins.cy);
         const evalCoord = (f, defVal) => {
           if (!f) return defVal;
@@ -256,10 +274,11 @@ bitmap8x8: {
         };
       }
     },
+
     triangolo: {
       title: 'Triangolo', group: 'Forme',
       ins: [
-        { id: 'x', label: 'x' }, 
+        { id: 'x', label: 'x' },
         { id: 'y', label: 'y' },
         { id: 'w', label: 'base' },
         { id: 'h', label: 'altezza' }
@@ -272,7 +291,7 @@ bitmap8x8: {
         { k: 'pieno', label: 'pieno', type: 'bool' }, { k: 'sp', label: 'spessore', type: 'num', step: 0.5 }
       ],
       def: c => ({ col: 1, x: Math.floor((c.W - 7) / 2), y: Math.floor((c.H - 4) / 2), w: 7, h: 4, rot: 0, pieno: true, sp: 1 }),
-      make(p, ins, t, ctx) {
+      make(p, ins) {
         const col = clampCol(p.col);
         const fX = first(ins.x), fY = first(ins.y);
         const fW = first(ins.w), fH = first(ins.h);
@@ -291,12 +310,10 @@ bitmap8x8: {
           const h = Math.max(1, Math.round(evalVal(fH, num(p.h, 4))));
           const rotDeg = num(p.rot, 0);
 
-          // Vertici del triangolo basati su w e h (dinamici o statici)
           const ax = x + (w - 1) / 2, ay = y;
           const bx = x, by = y + h - 1;
           const cx = x + w - 1, cy = by;
 
-          // Centro di rotazione
           const rcx = x + (w - 1) / 2;
           const rcy = y + (h - 1) / 2;
 
@@ -316,6 +333,7 @@ bitmap8x8: {
         };
       }
     },
+
     quadrato: {
       title: 'Quadrato / rettangolo', group: 'Forme', ins: [],
       params: [
@@ -334,8 +352,9 @@ bitmap8x8: {
           : (px, py) => (inside(px, py, x, y, x + w, y + h) && !inside(px, py, x + s, y + s, x + w - s, y + h - s) ? col : 0);
       }
     },
+
     testo: {
-      title: 'Testo', group: 'Forme', ins: [], timed: true,
+      title: 'Testo', group: 'Forme', ins: [{ id: 'text', label: 'testo' }], timed: true,
       params: [
         { k: 'col', label: 'colore', type: 'col' },
         { k: 'text', label: 'testo', type: 'txt' },
@@ -349,7 +368,8 @@ bitmap8x8: {
         return v && p.loop ? 'ciclo completo: ' + Math.max(1, Math.round((w + Math.max(0, num(p.gap))) / v)) + ' frame' : 'larghezza: ' + w + ' px';
       },
       make(p, ins, t) {
-        const bm = textBitmap(p.text), w = bm.w, col = clampCol(p.col);
+        const txt = String(readVal(ins.text, p.text) ?? '');
+        const bm = textBitmap(txt), w = bm.w, col = clampCol(p.col);
         const vx = num(p.vx), x0 = num(p.x) + vx * t, y0 = Math.round(num(p.y));
         const per = w + Math.max(0, num(p.gap));
         const wrap = !!p.loop && vx !== 0 && per > 0;
@@ -362,6 +382,59 @@ bitmap8x8: {
         };
       }
     },
+
+    testoValore: {
+      title: 'Testo / Valore', group: 'Generatori', ins: [], noRange: true,
+      params: [{ k: 'val', label: 'testo', type: 'txt' }],
+      def: () => ({ val: 'CIAO' }),
+      info: p => '"' + String(p.val || '') + '"',
+      make(p) { return makeTextLayer(p.val); }
+    },
+
+    if_cond: {
+      title: 'IF', group: 'Combina', noRange: true,
+      ins: [
+        { id: 'testA', label: 'test A' },
+        { id: 'testB', label: 'test B' },
+        { id: 'vero', label: 'animazione VERO' },
+        { id: 'falso', label: 'animazione FALSO' }
+      ],
+      params: [
+        { k: 'valA', label: 'testo A', type: 'txt' },
+        { k: 'op', label: 'condizione', type: 'sel', opts: ['==', '!=', 'contains', 'starts_with', 'ends_with', 'is_empty', '>', '<', '>=', '<='] },
+        { k: 'valB', label: 'testo B', type: 'txt' },
+        { k: 'caseSens', label: 'maiuscole/minuscole', type: 'bool' }
+      ],
+      def: () => ({ valA: '', op: '==', valB: '', caseSens: false }),
+      info: p => 'testA ' + p.op + (p.op === 'is_empty' ? '' : ' testB'),
+      make(p, ins) {
+        const rawA = readVal(ins.testA, p.valA);
+        const rawB = readVal(ins.testB, p.valB);
+
+        const sA0 = rawA == null ? '' : String(rawA);
+        const sB0 = rawB == null ? '' : String(rawB);
+        const sA = p.caseSens ? sA0 : sA0.toLowerCase();
+        const sB = p.caseSens ? sB0 : sB0.toLowerCase();
+
+        let cond = false;
+        switch (p.op) {
+          case '==': cond = sA === sB; break;
+          case '!=': cond = sA !== sB; break;
+          case 'contains': cond = sB !== '' && sA.includes(sB); break;
+          case 'starts_with': cond = sA.startsWith(sB); break;
+          case 'ends_with': cond = sA.endsWith(sB); break;
+          case 'is_empty': cond = sA0.trim() === ''; break;
+          case '>': cond = num(rawA) > num(rawB); break;
+          case '<': cond = num(rawA) < num(rawB); break;
+          case '>=': cond = num(rawA) >= num(rawB); break;
+          case '<=': cond = num(rawA) <= num(rawB); break;
+        }
+
+        const chosen = cond ? first(ins.vero) : first(ins.falso);
+        return chosen || EMPTY;
+      }
+    },
+
     muovi: {
       title: 'Muovi', group: 'Trasforma', ins: [{ id: 'in', label: 'in' }], timed: true,
       params: [
@@ -393,6 +466,7 @@ bitmap8x8: {
         };
       }
     },
+
     ruota: {
       title: 'Ruota', group: 'Trasforma', ins: [{ id: 'in', label: 'in' }], timed: true,
       params: [
@@ -412,6 +486,7 @@ bitmap8x8: {
         };
       }
     },
+
     scala: {
       title: 'Scala', group: 'Trasforma', ins: [{ id: 'in', label: 'in' }], timed: true,
       params: [
@@ -428,6 +503,7 @@ bitmap8x8: {
         return (x, y) => f(cx + (x - cx) / s, cy + (y - cy) / s);
       }
     },
+
     specchia: {
       title: 'Specchia', group: 'Trasforma', ins: [{ id: 'in', label: 'in' }],
       params: [
@@ -442,6 +518,7 @@ bitmap8x8: {
         return (x, y) => f(p.h ? 2 * cx - x : x, p.v ? 2 * cy - y : y);
       }
     },
+
     lampeggia: {
       title: 'Lampeggia', group: 'Trasforma', ins: [{ id: 'in', label: 'in' }],
       params: [
@@ -457,6 +534,7 @@ bitmap8x8: {
         return mod(t + Math.round(num(p.fase)), on + off) < on ? f : EMPTY;
       }
     },
+
     scia: {
       title: 'Scia', group: 'Trasforma', ins: [{ id: 'in', label: 'in' }],
       params: [
@@ -476,6 +554,7 @@ bitmap8x8: {
         return union(list);
       }
     },
+
     combina: {
       title: 'Combina', group: 'Combina', ins: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }],
       params: [{ k: 'modo', label: 'operazione', type: 'sel', opts: ['unione', 'sottrai', 'intersezione', 'xor'] }],
@@ -490,6 +569,7 @@ bitmap8x8: {
         }
       }
     },
+
     colora: {
       title: 'Colora', group: 'Colore', ins: [{ id: 'in', label: 'in' }],
       params: [{ k: 'col', label: 'colore', type: 'col' }],
@@ -501,6 +581,7 @@ bitmap8x8: {
         return (x, y) => (f(x, y) ? c : 0);
       }
     },
+
     gradiente: {
       title: 'Gradiente di colori', group: 'Colore', ins: [{ id: 'in', label: 'in' }], timed: true,
       params: [
@@ -524,21 +605,23 @@ bitmap8x8: {
         };
       }
     },
+
     fisso: {
       title: 'Valore Fisso', group: 'Generatori', ins: [], timed: true,
       params: [
         { k: 'val', label: 'valore', type: 'num', step: 1 }
       ],
-      def: c => ({ val: 4 }),
+      def: () => ({ val: 4 }),
       info: p => 'valore: ' + p.val,
       make(p) {
         const v = Math.round(num(p.val));
-        const fn = (x, y) => v;
+        const fn = () => v;
         fn.isNumericValue = true;
         fn.staticValue = v;
         return fn;
       }
     },
+
     onda: {
       title: 'Onda / Range', group: 'Generatori', ins: [], timed: true,
       params: [
@@ -553,7 +636,7 @@ bitmap8x8: {
         const totalFrames = (ctx && ctx.totalFrames) || 8;
         const min = num(p.min), max = num(p.max);
         const cicli = Math.max(1, num(p.cicli, 1));
-        
+
         const progress = (t % totalFrames) / totalFrames;
         const angle = progress * Math.PI * 2 * cicli;
 
@@ -567,12 +650,13 @@ bitmap8x8: {
         }
 
         const targetVal = Math.round(val);
-        const fn = (x, y) => targetVal;
+        const fn = () => targetVal;
         fn.isNumericValue = true;
         fn.staticValue = targetVal;
         return fn;
       }
     },
+
     out: {
       title: 'Uscita', group: 'Uscita', ins: [{ id: 'in', label: 'in', multi: true }], noOut: true, single: true, noRange: true,
       params: [

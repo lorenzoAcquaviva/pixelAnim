@@ -546,3 +546,5 @@
   .tool-btn:hover { color: var(--text); border-color: var(--border); }
   .tool-btn.active { border-color: var(--accent); color: var(--accent); background: rgba(255,107,43,0.08); }
   .tools-row .spacer { flex: 1; }
+
+.logo .app-version { font-size: 0.6em; font-weight: 400; color: var(--text-dim); letter-spacing: 0.05em; }

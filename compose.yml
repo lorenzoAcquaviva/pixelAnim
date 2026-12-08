@@ -1,0 +1,24 @@
+services:
+  pixelanim:
+    build: .
+    container_name: pixelanim
+    restart: unless-stopped
+    ports:
+      - "${PIXELANIM_PORT:-9900}:9900"
+    environment:
+      TZ: ${TZ:-Europe/Rome}
+      DB_PATH: /data/pixelanim.db
+      ESP_API_KEY: ${ESP_API_KEY:-}
+      STREAM_SERVICE: ${STREAM_SERVICE:-mostra_frame}
+      COLOR_SERVICE: ${COLOR_SERVICE:-mostra_frame_colore}
+      STOP_SERVICE: ${STOP_SERVICE:-ferma_stream}
+      COLOR_LOAD_SERVICE: ${COLOR_LOAD_SERVICE:-carica_animazione_colore}
+      MONO_MAX_BYTES: ${MONO_MAX_BYTES:-2048}
+      COLOR_MAX_BYTES: ${COLOR_MAX_BYTES:-8192}
+      ACK_TIMEOUT: ${ACK_TIMEOUT:-2.0}
+      UPLOAD_ACK_TIMEOUT: ${UPLOAD_ACK_TIMEOUT:-10.0}
+    volumes:
+      - pixelanim_data:/data
+
+volumes:
+  pixelanim_data:

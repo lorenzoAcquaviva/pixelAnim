@@ -18,7 +18,7 @@ I pixel sono serializzati per righe, dall'angolo in alto a sinistra. Il monocrom
 
 ## Avvio con Docker Compose
 
-1. Copiare il file di esempio per le variabili d'ambiente:
+1. Copiare il file di esempio per le variabili d'ambiente e adattarlo (vedi [Configurazione](#configurazione)):
 
    ```sh
    cp .env.example .env
@@ -27,12 +27,34 @@ I pixel sono serializzati per righe, dall'angolo in alto a sinistra. Il monocrom
 2. Avviare l'applicazione:
 
    ```sh
-   docker compose -f docker-compose.example.yml up -d --build
+   docker compose up -d --build
    ```
 
 3. Aprire [http://localhost:9900](http://localhost:9900).
 
-Il database SQLite viene conservato nel volume Docker `pixelanim_data`. Il compose di esempio è volutamente generico: adattare porte, volumi, UID/GID, etichette reverse proxy e reti al proprio ambiente. Non sostituire alla cieca un compose personale già esistente.
+Il database SQLite viene conservato nel volume Docker `pixelanim_data`. `compose.yml` è volutamente generico: adattare porte, volumi, UID/GID, etichette reverse proxy e reti al proprio ambiente (per esempio in un `compose.override.yml`).
+
+## Configurazione
+
+Tutte le impostazioni sono variabili d'ambiente, lette da `.env` tramite `compose.yml`:
+
+| Variabile | Predefinito | Descrizione |
+|---|---|---|
+| `PIXELANIM_PORT` | `9900` | Porta dell'interfaccia web sull'host |
+| `TZ` | `Europe/Rome` | Fuso orario del container |
+| `ESP_API_KEY` | *(vuoto)* | Chiave API ESPHome (noise_psk) di riserva, usata quando il campo chiave nell'interfaccia è vuoto |
+| `STREAM_SERVICE` | `mostra_frame` | Servizio ESPHome per i frame live monocromatici |
+| `COLOR_SERVICE` | `mostra_frame_colore` | Servizio ESPHome per i frame live a colori |
+| `STOP_SERVICE` | `ferma_stream` | Servizio ESPHome che ferma lo streaming |
+| `COLOR_LOAD_SERVICE` | `carica_animazione_colore` | Servizio ESPHome che carica un'animazione a colori |
+| `MONO_MAX_BYTES` | `2048` | Buffer del firmware per le animazioni monocromatiche (byte) |
+| `COLOR_MAX_BYTES` | `8192` | Buffer del firmware per le animazioni a colori (byte) |
+| `ACK_TIMEOUT` | `2.0` | Secondi di attesa della conferma di un frame in streaming |
+| `UPLOAD_ACK_TIMEOUT` | `10.0` | Secondi di attesa della conferma di un caricamento |
+
+`DB_PATH` (file SQLite, `/data/pixelanim.db` nel container) è impostato da `compose.yml`.
+
+La conferma di ricezione richiede ESPHome 2025.12 o successivo con `supports_response` sull'azione; i firmware più vecchi continuano a funzionare senza conferma.
 
 ## Servizi ESPHome
 
@@ -50,7 +72,11 @@ Il backend mantiene sia le animazioni salvate sia gli endpoint di streaming. Lo 
 
 L'applicazione attualmente **non include autenticazione o autorizzazione utenti**. Le chiavi API ESPHome sono credenziali sensibili che consentono di controllare i dispositivi. Mantenere il servizio su una LAN fidata oppure proteggerlo con reverse proxy autenticato/VPN prima di consentire accessi remoti. Non esporre direttamente la porta 9900 su Internet.
 
-Non pubblicare mai `.env`, database, log, backup o configurazioni personali di deployment. Nel repository pubblico devono esserci `.env.example` e `docker-compose.example.yml`, non segreti o dettagli dell'infrastruttura privata. Prima di rendere pubblico un repository Git già esistente, controllare tutta la cronologia: rimuovere un segreto dai file correnti non lo elimina dai commit precedenti.
+Non pubblicare mai `.env`, database, log, backup o configurazioni personali di deployment. Nel repository pubblico devono esserci `.env.example` e un `compose.yml` generico, non segreti o dettagli dell'infrastruttura privata. Prima di rendere pubblico un repository Git già esistente, controllare tutta la cronologia: rimuovere un segreto dai file correnti non lo elimina dai commit precedenti.
+
+## Versioni
+
+Le versioni seguono il versionamento semantico (`MAGGIORE.MINORE.CORREZIONE`, ancora 0.x finché il formato dei dati può cambiare) con tag `vX.Y.Z`. La versione installata è mostrata accanto al titolo e restituita da `GET /api/version`. Le modifiche sono elencate in [CHANGELOG.md](CHANGELOG.md).
 
 ## Sviluppo
 

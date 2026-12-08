@@ -1,24 +1,17 @@
-# Local configuration and secrets
 .env
 .env.*
 !.env.example
-
-# Runtime data
+compose.override.yml
 data/
 *.db
 *.db-*
 *.sqlite
-*.sqlite-*
+*.sqlite3
 *.log
-
-# Python
-.venv/
-venv/
 __pycache__/
 *.py[cod]
-.pytest_cache/
-
-# Local editor / OS files
+.venv/
+venv/
 .DS_Store
-.idea/
-.vscode/
+
+.pixelanim-public-export

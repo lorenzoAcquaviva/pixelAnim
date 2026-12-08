@@ -13,6 +13,7 @@
 
   let ws = null, ready = false, mode = null, linkColor = false;
   let pingTimer = 0, playTimer = 0, palTimer = 0, lastKey = '', sentCount = 0;
+  let linkAck = false, sstats = {};          // conferma di ricezione attiva / ultime statistiche dal server
 
   /* ── Interfaccia ── */
   function mkBtn(id, text, title) {
@@ -37,9 +38,18 @@
   fpsBox.min = 1; fpsBox.max = 30; fpsBox.title = 'FPS dello streaming';
   try { fpsBox.value = localStorage.getItem('pixelanim.streamfps') || 8; } catch (e) { fpsBox.value = 8; }
 
+  // Modalità "misura": un frame alla volta, la board conferma ogni frame (RTT e frame saltati nell'interfaccia)
+  const ackLbl = document.createElement('label');
+  ackLbl.style.cssText = 'display:inline-flex;align-items:center;gap:4px;font-size:0.74rem;color:var(--text-dim);cursor:pointer;white-space:nowrap';
+  ackLbl.title = 'Modalità misura: la board conferma ogni frame e mostro RTT e frame saltati. Serve ESPHome 2025.12 o successivo con supports_response sul servizio.';
+  const ackBox = document.createElement('input');
+  ackBox.type = 'checkbox'; ackBox.id = 'streamAck';
+  try { ackBox.checked = localStorage.getItem('pixelanim.streamack') === '1'; } catch (e) {}
+  ackLbl.append(ackBox, '⏱ misura');
+
   const info = document.createElement('span');
   info.id = 'streamInfo'; info.className = 'save-state';
-  sendBtn.after(liveBtn, strmBtn, colorSel, testBtn, fpsBox, info);
+  sendBtn.after(liveBtn, strmBtn, colorSel, testBtn, fpsBox, ackLbl, info);
 
   const isMulti = () => colorSel.value === 'multi';
   function paint() {
@@ -49,7 +59,11 @@
     testBtn.style.background = mode === 'test' ? on : '';
     info.textContent = mode ? '● ' + (mode === 'test' ? 'test' : mode === 'live' ? 'live' : 'stream') +
       (linkColor ? ' (multiplo)' : '') + ' → ' + $('espIp').value.trim() +
-      (sentCount ? ' · ' + sentCount + ' inviati' : ' · in attesa…') : '';
+      (sentCount ? ' · ' + sentCount + ' inviati' : ' · in attesa…') +
+      (sstats.rtt_avg !== undefined ? ' · RTT ' + sstats.rtt_avg + ' ms (p95 ' + sstats.rtt_p95 + ', max ' + sstats.rtt_max + ')' : '') +
+      (sstats.dropped ? ' · saltati ' + sstats.dropped : '') +
+      (sstats.timeouts ? ' · timeout ' + sstats.timeouts : '') +
+      (sstats.rejected ? ' · rifiutati ' + sstats.rejected : '') : '';
     info.dataset.state = mode ? 'saved' : '';
   }
 
@@ -120,7 +134,8 @@
           width: (animations.find(a => a.id === currentAnimId) || {}).width || 8,
           height: (animations.find(a => a.id === currentAnimId) || {}).height || 8,
           port: parseInt($('espPort').value, 10) || 6053,
-          key: $('espApiKey').value.trim()
+          key: $('espApiKey').value.trim(),
+          ack: ackBox.checked
         }));
         pingTimer = setInterval(function () { send({ type: 'ping' }); }, 25000);
       };
@@ -134,9 +149,16 @@
             sock.close();
             return;
           }
-          ready = true; linkColor = multi; settled = true; sentCount = 0; resolve();
+          ready = true; linkColor = multi; settled = true; sentCount = 0; sstats = {};
+          linkAck = m.ack === true;
+          if (ackBox.checked && !linkAck) {
+            toast(m.proto >= 5
+              ? 'La board non risponde alle conferme (serve ESPHome 2025.12+ con supports_response): streaming senza misura'
+              : 'Il server è una versione vecchia e non supporta la misura: ricostruisci il container (docker compose up -d --build)', 'err');
+          }
+          resolve();
         }
-        else if (m.type === 'sent') { sentCount = m.n; if (mode) paint(); }
+        else if (m.type === 'sent') { sentCount = m.n; sstats = m; if (mode) paint(); }
         else if (m.type === 'error') {
           if (!settled) { settled = true; reject(new Error(m.detail || 'Errore')); sock.close(); }
           else toast(m.detail || 'Errore streaming', 'err');
@@ -216,6 +238,7 @@
     mode = m;
     lastKey = '';
     sentCount = 0;
+    sstats = {};
     paint();
     push();
   }
@@ -225,6 +248,7 @@
     mode = null;
     lastKey = '';
     sentCount = 0;
+    sstats = {};
     if (ws) { try { send({ type: 'stop' }); ws.close(); } catch (e) {} }
     paint();
   }
@@ -237,6 +261,12 @@
     try { localStorage.setItem('pixelanim.streamcolor', colorSel.value); } catch (e) {}
     const m = mode;
     if (m && m !== 'test') { stop(); setTimeout(function () { start(m); }, 700); }
+  });
+
+  ackBox.addEventListener('change', function () {
+    try { localStorage.setItem('pixelanim.streamack', ackBox.checked ? '1' : '0'); } catch (e) {}
+    const m = mode;
+    if (m && m !== 'test') { stop(); setTimeout(function () { start(m); }, 700); }   // si riapre con la nuova modalità
   });
 
   /* ── Segue le modifiche ── */
