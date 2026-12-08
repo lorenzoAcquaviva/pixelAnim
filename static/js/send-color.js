@@ -79,21 +79,20 @@
     $('espHexInfo').textContent = '— ' + b.frames.length + ' frame × ' + bytesPerFrame() + ' byte = ' + (b.frames.length * bytesPerFrame()) + ' byte, ' + b.fps + ' fps';  };
 
   async function sendColor() {
-    const ip = $('espIp').value.trim();
-    if (!ip) { setEspStatus("Inserisci l'IP del dispositivo", 'err'); return; }
+    const target = espTarget();
+    if (target.error) { setEspStatus(target.error, 'err'); return; }
     const b = build();
     if (!b) return;
-    const port = parseInt($('espPort').value, 10) || 6053;
     setEspStatus('⏳ Invio in corso…', 'info');
     $('btnEspSend').disabled = true;
     try {
       const resp = await fetch('/api/esp/send_color', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ip: ip, port: port, api_key: $('espApiKey').value.trim(), width: dimensions().width, height: dimensions().height, frames: b.frames, palette: b.pal, fps: b.fps, save: saveIn.checked })
+        body: JSON.stringify({ ip: target.ip, port: target.port, api_key: target.key, board_id: target.board_id, width: dimensions().width, height: dimensions().height, frames: b.frames, palette: b.pal, fps: b.fps, save: saveIn.checked })
       });
       const data = await resp.json().catch(() => ({}));
       if (resp.ok && data.ok) {
-        setEspStatus('✓ Inviato! ' + data.frames + ' frame a colori · ' + data.bytes + ' byte → ' + ip + (saveIn.checked ? ' (salvata sulla scheda)' : ' (solo in RAM)'), 'ok');
+        setEspStatus('✓ Inviato! ' + data.frames + ' frame a colori · ' + data.bytes + ' byte → ' + target.label + (saveIn.checked ? ' (salvata sulla scheda)' : ' (solo in RAM)'), 'ok');
         toast('Animazione a colori inviata ✓', 'ok');
       } else {
         setEspStatus('✗ ' + (data.detail || 'HTTP ' + resp.status), 'err');

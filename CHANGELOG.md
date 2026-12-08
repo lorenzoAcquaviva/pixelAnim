@@ -3,6 +3,11 @@
 All notable user-facing changes to PixelAnim are documented here.
 Versions follow [semantic versioning](https://semver.org/) (still 0.x: the data format may change).
 
+## [0.3.0] - 2026-12-08
+
+- New app icon (favicon and home-screen icon): an 8×8 LED matrix with a pixel "P".
+- Saved boards: name, IP address or host name, port, `noise_psk` key, size, color and rotation, managed from **⚙ BOARD** and selectable in the send window and in the streaming bar. Keys stay on the server; the manual IP entry is still available.
+
 ## [0.2.0] - 2026-12-08
 
 - Added the IF graph node: compares two values (`==`, `!=`, `contains`, `starts_with`, `ends_with`, `is_empty`, `>`, `<`, `>=`, `<=`, optionally case-sensitive).

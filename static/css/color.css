@@ -31,3 +31,31 @@
 .esp-color-row.multi .esp-save { display: flex; }
 .esp-color-row .esp-save label { margin: 0; letter-spacing: 0.03em; cursor: pointer; }
 .esp-color-row .esp-save input { accent-color: var(--accent); width: 15px; height: 15px; }
+
+/* ── Board salvate (boards.js) ── */
+.esp-board-row { display: flex; align-items: flex-end; gap: 10px; }
+.esp-board-row label, .boards-form label { display: block; margin-bottom: 4px; font-size: 0.65rem; color: var(--text-dim); letter-spacing: 0.1em; }
+.esp-board-row select { width: 100%; }
+.stream-board { max-width: 170px; }
+.boards-modal { width: 460px; max-height: 90vh; overflow-y: auto; }
+.boards-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.boards-empty { font-size: 0.75rem; color: var(--text-dim); }
+.board-item { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 3px; }
+.board-item.editing { border-color: var(--accent); }
+.board-item .btn { padding: 4px 8px; }
+.bi-name { font-size: 0.8rem; color: var(--text); }
+.bi-meta { font-size: 0.65rem; color: var(--text-dim); margin-top: 2px; word-break: break-all; }
+.bi-del { border-color: #ff3a6e; color: #ff3a6e; }
+.boards-form { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--border); padding-top: 12px; }
+.bf-title { font-size: 0.7rem; color: var(--accent); letter-spacing: 0.15em; }
+.bf-row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+.boards-form input[type="text"], .boards-form input[type="password"], .boards-form input[type="number"], .boards-form select {
+  width: 100%; padding: 6px 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 3px;
+  color: var(--text); font-family: var(--mono); font-size: 0.8rem; outline: none; }
+.boards-form label.bf-check { display: flex; align-items: center; gap: 6px; margin: 0; padding-bottom: 6px; font-size: 0.72rem; color: var(--text); letter-spacing: 0.03em; cursor: pointer; }
+.bf-check input { accent-color: var(--accent); width: 14px; height: 14px; }
+.bf-status { min-height: 1.2em; font-size: 0.72rem; color: var(--text-dim); }
+.bf-status[data-type="ok"] { color: #39a86b; }
+.bf-status[data-type="err"] { color: #ff3a6e; }
+.bf-save { border-color: #39a86b; color: #39a86b; font-weight: bold; }
+@media (max-width: 700px) { .stream-board { order: 11; } .boards-modal { width: 100%; } }

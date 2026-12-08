@@ -3,6 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" href="/static/img/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/static/img/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png">
+<meta name="theme-color" content="#0a0c10">
 <title>PixelAnim — LED Matrix Editor</title>
 <link rel="stylesheet" href="/static/css/style.css">
 <link rel="stylesheet" href="/static/css/ux.css">
@@ -130,6 +134,7 @@
     <h3>⬆ INVIA A ESPHOME</h3>
     <div style="display:flex;flex-direction:column;gap:12px;margin-top:4px">
 
+      <div id="espManual" style="display:flex;flex-direction:column;gap:12px">
       <div style="display:flex;gap:10px">
         <div style="flex:1">
           <label style="font-size:0.65rem;color:var(--text-dim);letter-spacing:0.1em;display:block;margin-bottom:4px">IP DISPOSITIVO</label>
@@ -146,6 +151,7 @@
         <label style="font-size:0.65rem;color:var(--text-dim);letter-spacing:0.1em;display:block;margin-bottom:4px">CHIAVE API (noise_psk)</label>
         <input type="text" id="espApiKey" value="" placeholder="vuoto = ESP_API_KEY del server"
           style="width:100%;font-size:0.7rem;letter-spacing:0.03em">
+      </div>
       </div>
 
       <div style="display:flex;gap:12px;align-items:flex-end">
@@ -210,6 +216,7 @@
 <script src="/static/js/nodes-ui.js"></script>
 <script src="/static/js/color.js"></script>
 <script src="/static/js/send-color.js"></script>
+<script src="/static/js/boards.js"></script>
 <script src="/static/js/main.js"></script>
 </body>
 </html>

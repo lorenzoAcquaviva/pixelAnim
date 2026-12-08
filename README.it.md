@@ -56,6 +56,12 @@ Tutte le impostazioni sono variabili d'ambiente, lette da `.env` tramite `compos
 
 La conferma di ricezione richiede ESPHome 2025.12 o successivo con `supports_response` sull'azione; i firmware più vecchi continuano a funzionare senza conferma.
 
+## Board
+
+Le board si salvano da **⚙ BOARD** nella finestra *Invia a ESPHome*: nome, indirizzo IP o nome host (es. `ledboard.local`), porta API, chiave `noise_psk`, dimensioni (8×8, 32×8, 16×16), colore o monocromatica e rotazione di 180°. La board scelta si usa sia per i caricamenti sia per lo streaming live; si sceglie nella finestra di invio o nella barra dello streaming, e la scelta imposta anche la sua rotazione e la modalità colore. Se le dimensioni dell'animazione non corrispondono a quelle della board compare un avviso.
+
+La chiave resta nel database e non viene mai rimandata al browser: in modifica, lasciare il campo vuoto per mantenerla. Una board senza chiave usa `ESP_API_KEY`. I nomi host vengono risolti dal server e sono accettati solo indirizzi della rete locale. La voce **Manuale (IP)** mantiene il funzionamento precedente: indirizzo, porta e chiave scritti nella finestra, senza salvarli.
+
 ## Servizi ESPHome
 
 Nomi predefiniti (configurabili tramite variabili d'ambiente):
@@ -71,6 +77,8 @@ Il backend mantiene sia le animazioni salvate sia gli endpoint di streaming. Lo 
 ## Sicurezza e pubblicazione
 
 L'applicazione attualmente **non include autenticazione o autorizzazione utenti**. Le chiavi API ESPHome sono credenziali sensibili che consentono di controllare i dispositivi. Mantenere il servizio su una LAN fidata oppure proteggerlo con reverse proxy autenticato/VPN prima di consentire accessi remoti. Non esporre direttamente la porta 9900 su Internet.
+
+Le board salvate conservano le chiavi ESPHome nel database SQLite: proteggere il volume `/data` e i suoi backup.
 
 Non pubblicare mai `.env`, database, log, backup o configurazioni personali di deployment. Nel repository pubblico devono esserci `.env.example` e un `compose.yml` generico, non segreti o dettagli dell'infrastruttura privata. Prima di rendere pubblico un repository Git già esistente, controllare tutta la cronologia: rimuovere un segreto dai file correnti non lo elimina dai commit precedenti.
 

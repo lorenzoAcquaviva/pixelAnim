@@ -144,10 +144,8 @@ function previewEspHex() {
 
 async function sendToEsp() {
   const anim = animations.find(a => a.id === currentAnimId);
-  const ip = document.getElementById('espIp').value.trim();
-  const port = parseInt(document.getElementById('espPort').value) || 6053;
-  const api_key = document.getElementById('espApiKey').value.trim();
-  if (!ip) { setEspStatus('Inserisci l\'IP del dispositivo', 'err'); return; }
+  const target = espTarget();
+  if (target.error) { setEspStatus(target.error, 'err'); return; }
 
   // Calcola colore moltiplicato per luminosità
   const colorHex = document.getElementById('espColor').value;
@@ -174,13 +172,13 @@ async function sendToEsp() {
     const resp = await fetch('/api/esp/send', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ip, port, api_key, width: anim?.width || 8, height: anim?.height || 8, hex_stream: hex, color_r: r, color_g: g, color_b: b }),
+      body: JSON.stringify({ ip: target.ip, port: target.port, api_key: target.key, board_id: target.board_id, width: anim?.width || 8, height: anim?.height || 8, hex_stream: hex, color_r: r, color_g: g, color_b: b }),
     });
 
     const data = await resp.json();
 
     if (resp.ok && data.ok) {
-      setEspStatus(`✓ Inviato! ${frames.length} frame · ${hex.length/2} byte → ${ip}:${port}`, 'ok');      toast('Animazione inviata al dispositivo ✓', 'ok');
+      setEspStatus(`✓ Inviato! ${frames.length} frame · ${hex.length/2} byte → ${target.label}`, 'ok');      toast('Animazione inviata al dispositivo ✓', 'ok');
     } else {
       const detail = data.detail || `HTTP ${resp.status}`;
       setEspStatus(`✗ ${detail}`, 'err');

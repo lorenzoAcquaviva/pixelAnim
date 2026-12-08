@@ -73,9 +73,10 @@ class AnimationRename(BaseModel):
     name: str
 
 class EspSendRequest(BaseModel):
-    ip: str
+    ip: str = ""
     port: int = 6053
     api_key: str = ""
+    board_id: Optional[int] = None    # board salvata: sostituisce ip, porta e chiave
     width: Optional[int] = None
     height: Optional[int] = None
     hex_stream: str
@@ -252,6 +253,7 @@ def delete_frame(anim_id: int, frame_index: int):
 @app.post("/api/esp/send")
 async def esp_send(body: EspSendRequest):
     """Invia animazione al minis3 via API nativa ESPHome (porta 6053, Noise)."""
+    await apply_board(body)
     if not body.hex_stream:
         raise HTTPException(400, "hex_stream obbligatorio")
     try:
@@ -332,6 +334,161 @@ async def esp_send(body: EspSendRequest):
         except Exception:
             pass
 
+# ── Board salvate ─────────────────────────────────────────────────────────────
+# Elenco delle board (nome, indirizzo, porta, chiave noise_psk, dimensioni, colore, rotazione).
+# La chiave resta sul server: le API restituiscono solo "has_key". Invii e streaming accettano
+# un board_id e ricavano da qui indirizzo, porta e chiave (vuota = ESP_API_KEY).
+
+import re
+import socket
+
+BOARD_SIZES = {(8, 8), (32, 8), (16, 16)}
+HOST_RE = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+                     r"(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$")
+
+
+def init_boards():
+    conn = get_db()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS boards (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            host TEXT NOT NULL,
+            port INTEGER NOT NULL DEFAULT 6053,
+            api_key TEXT NOT NULL DEFAULT '',
+            width INTEGER NOT NULL DEFAULT 8,
+            height INTEGER NOT NULL DEFAULT 8,
+            color INTEGER NOT NULL DEFAULT 0,
+            rotate INTEGER NOT NULL DEFAULT 0
+        )
+    """)
+    # Colonne aggiunte in futuro: ALTER TABLE … ADD COLUMN con un default, controllando PRAGMA table_info.
+    conn.commit()
+    conn.close()
+
+init_boards()
+
+
+def public_board(row):
+    return {"id": row["id"], "name": row["name"], "host": row["host"], "port": row["port"],
+            "has_key": bool(row["api_key"]), "width": row["width"], "height": row["height"],
+            "color": bool(row["color"]), "rotate": bool(row["rotate"])}
+
+
+def checked_host(value):
+    value = (value or "").strip().rstrip(".")
+    if value.startswith("[") and value.endswith("]"):
+        value = value[1:-1]
+    try:
+        return str(ipaddress.ip_address(value))
+    except ValueError:
+        pass
+    if HOST_RE.match(value):
+        return value.lower()
+    raise HTTPException(400, "Indirizzo IP o nome host non valido")
+
+
+async def resolve_host(host):
+    """IP del nome host (IPv4), oppure l'indirizzo stesso se è già un IP."""
+    try:
+        return str(ipaddress.ip_address(host))
+    except ValueError:
+        pass
+    try:
+        infos = await asyncio.get_running_loop().getaddrinfo(
+            host, None, family=socket.AF_INET, type=socket.SOCK_STREAM)
+    except socket.gaierror:
+        raise HTTPException(400, "Impossibile risolvere il nome host: %s" % host)
+    return infos[0][4][0]
+
+
+async def board_target(board_id):
+    """(ip, porta, chiave) di una board salvata; la chiave vuota fa usare ESP_API_KEY."""
+    conn = get_db()
+    row = conn.execute("SELECT * FROM boards WHERE id=?", (board_id,)).fetchone()
+    conn.close()
+    if row is None:
+        raise HTTPException(404, "Board non trovata")
+    return await resolve_host(row["host"]), row["port"], row["api_key"]
+
+
+async def apply_board(body):
+    """Se la richiesta indica una board salvata, ne copia indirizzo, porta e chiave nella richiesta."""
+    if body.board_id is not None:
+        body.ip, body.port, body.api_key = await board_target(body.board_id)
+
+
+class BoardRequest(BaseModel):
+    name: str
+    host: str
+    port: int = 6053
+    api_key: str = ""              # in modifica: vuota = mantiene la chiave salvata
+    clear_key: bool = False        # in modifica: True = cancella la chiave (si userà ESP_API_KEY)
+    width: int = 8
+    height: int = 8
+    color: bool = False
+    rotate: bool = False
+
+
+def checked_board(req: BoardRequest):
+    name = req.name.strip()
+    if not name or len(name) > 80:
+        raise HTTPException(400, "Inserisci un nome (massimo 80 caratteri)")
+    if not 1 <= req.port <= 65535:
+        raise HTTPException(400, "Porta non valida")
+    if (req.width, req.height) not in BOARD_SIZES:
+        raise HTTPException(400, "Dimensione matrice non supportata")
+    return name, checked_host(req.host)
+
+
+@app.get("/api/boards")
+def list_boards():
+    conn = get_db()
+    rows = conn.execute("SELECT * FROM boards ORDER BY name COLLATE NOCASE").fetchall()
+    conn.close()
+    return [public_board(r) for r in rows]
+
+
+@app.post("/api/boards", status_code=201)
+def create_board(req: BoardRequest):
+    name, host = checked_board(req)
+    conn = get_db()
+    cur = conn.execute(
+        "INSERT INTO boards(name,host,port,api_key,width,height,color,rotate) VALUES(?,?,?,?,?,?,?,?)",
+        (name, host, req.port, req.api_key.strip(), req.width, req.height, int(req.color), int(req.rotate)))
+    conn.commit()
+    row = conn.execute("SELECT * FROM boards WHERE id=?", (cur.lastrowid,)).fetchone()
+    conn.close()
+    return public_board(row)
+
+
+@app.put("/api/boards/{board_id}")
+def update_board(board_id: int, req: BoardRequest):
+    name, host = checked_board(req)
+    conn = get_db()
+    old = conn.execute("SELECT * FROM boards WHERE id=?", (board_id,)).fetchone()
+    if old is None:
+        conn.close()
+        raise HTTPException(404, "Board non trovata")
+    key = "" if req.clear_key else (req.api_key.strip() or old["api_key"])
+    conn.execute("UPDATE boards SET name=?,host=?,port=?,api_key=?,width=?,height=?,color=?,rotate=? WHERE id=?",
+                 (name, host, req.port, key, req.width, req.height, int(req.color), int(req.rotate), board_id))
+    conn.commit()
+    row = conn.execute("SELECT * FROM boards WHERE id=?", (board_id,)).fetchone()
+    conn.close()
+    return public_board(row)
+
+
+@app.delete("/api/boards/{board_id}")
+def delete_board(board_id: int):
+    conn = get_db()
+    cur = conn.execute("DELETE FROM boards WHERE id=?", (board_id,))
+    conn.commit()
+    conn.close()
+    if not cur.rowcount:
+        raise HTTPException(404, "Board non trovata")
+    return {"ok": True}
+
 # ── Static ────────────────────────────────────────────────────────────────────
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -354,6 +511,11 @@ def app_version():
 def root():
     with open(os.path.join(STATIC_DIR, "index.html"), encoding="utf-8") as f:
         return f.read().replace("__APP_VERSION__", app_version())
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    return FileResponse(os.path.join(STATIC_DIR, "img", "favicon-32.png"), media_type="image/png")
 
 
 @app.get("/api/version")
@@ -605,9 +767,10 @@ class EspLink:
 
 
 class ColorSendRequest(BaseModel):
-    ip: str
+    ip: str = ""
     port: int = 6053
     api_key: str = ""
+    board_id: Optional[int] = None    # board salvata: sostituisce ip, porta e chiave
     width: Optional[int] = None
     height: Optional[int] = None
     frames: List[str]
@@ -619,6 +782,7 @@ class ColorSendRequest(BaseModel):
 @app.post("/api/esp/send_color")
 async def esp_send_color(body: ColorSendRequest):
     """Invia alla board un'animazione a colori (palette da 16 voci, 4 bit per pixel)."""
+    await apply_board(body)
     try:
         private = ipaddress.ip_address(body.ip.strip()).is_private
     except ValueError:
@@ -798,6 +962,12 @@ async def esp_stream(ws: WebSocket):
             kind = msg.get("type")
 
             if kind == "open":
+                if msg.get("board_id") is not None:          # board salvata: indirizzo, porta e chiave dal database
+                    try:
+                        msg["ip"], msg["port"], msg["key"] = await board_target(int(msg["board_id"]))
+                    except (HTTPException, ValueError, TypeError) as e:
+                        await ws.send_json({"type": "error", "detail": getattr(e, "detail", None) or "Board non valida"})
+                        continue
                 ip = str(msg.get("ip", "")).strip()
                 try:
                     ok = ipaddress.ip_address(ip).is_private

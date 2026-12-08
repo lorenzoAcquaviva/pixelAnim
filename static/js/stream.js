@@ -13,7 +13,7 @@
 
   let ws = null, ready = false, mode = null, linkColor = false;
   let pingTimer = 0, playTimer = 0, palTimer = 0, lastKey = '', sentCount = 0;
-  let linkAck = false, sstats = {};          // conferma di ricezione attiva / ultime statistiche dal server
+  let linkAck = false, sstats = {}, linkLabel = '';          // conferma di ricezione attiva / ultime statistiche dal server
 
   /* ── Interfaccia ── */
   function mkBtn(id, text, title) {
@@ -58,7 +58,7 @@
     strmBtn.style.background = mode === 'play' ? on : '';
     testBtn.style.background = mode === 'test' ? on : '';
     info.textContent = mode ? '● ' + (mode === 'test' ? 'test' : mode === 'live' ? 'live' : 'stream') +
-      (linkColor ? ' (multiplo)' : '') + ' → ' + $('espIp').value.trim() +
+      (linkColor ? ' (multiplo)' : '') + ' → ' + linkLabel +
       (sentCount ? ' · ' + sentCount + ' inviati' : ' · in attesa…') +
       (sstats.rtt_avg !== undefined ? ' · RTT ' + sstats.rtt_avg + ' ms (p95 ' + sstats.rtt_p95 + ', max ' + sstats.rtt_max + ')' : '') +
       (sstats.dropped ? ' · saltati ' + sstats.dropped : '') +
@@ -122,19 +122,21 @@
 
   function connect(multi) {
     return new Promise(function (resolve, reject) {
-      const ip = $('espIp').value.trim();
-      if (!ip) { openSendModal(); reject(new Error("Inserisci l'IP della board e riprova")); return; }
+      const target = espTarget();
+      if (target.error) { openSendModal(); reject(new Error(target.error)); return; }
+      if (target.warning) toast(target.warning, 'err');
+      linkLabel = target.label;
       const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
       const sock = new WebSocket(proto + location.host + '/api/esp/stream');
       let settled = false;
       ws = sock;
       sock.onopen = function () {
         sock.send(JSON.stringify({
-          type: 'open', ip: ip, color: multi,
+          type: 'open', ip: target.ip, board_id: target.board_id, color: multi,
           width: (animations.find(a => a.id === currentAnimId) || {}).width || 8,
           height: (animations.find(a => a.id === currentAnimId) || {}).height || 8,
-          port: parseInt($('espPort').value, 10) || 6053,
-          key: $('espApiKey').value.trim(),
+          port: target.port,
+          key: target.key,
           ack: ackBox.checked
         }));
         pingTimer = setInterval(function () { send({ type: 'ping' }); }, 25000);
@@ -261,6 +263,13 @@
     try { localStorage.setItem('pixelanim.streamcolor', colorSel.value); } catch (e) {}
     const m = mode;
     if (m && m !== 'test') { stop(); setTimeout(function () { start(m); }, 700); }
+  });
+
+  // Cambio di board (boards.js): si riapre lo stream verso la nuova destinazione.
+  document.addEventListener('pixelanim:boardchange', function () {
+    const m = mode;
+    if (m && m !== 'test') { stop(); setTimeout(function () { start(m); }, 700); }
+    else if (m === 'test') stop();
   });
 
   ackBox.addEventListener('change', function () {

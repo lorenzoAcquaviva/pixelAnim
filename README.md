@@ -56,6 +56,12 @@ All settings are environment variables, read from `.env` by `compose.yml`:
 
 Delivery confirmation requires ESPHome 2025.12 or later with `supports_response` on the action; older firmware keeps working without confirmation.
 
+## Boards
+
+Boards can be saved from **⚙ BOARD** in the *Send to ESPHome* window: name, IP address or host name (e.g. `ledboard.local`), API port, `noise_psk` key, size (8×8, 32×8, 16×16), color or monochrome, and 180° rotation. The selected board is used for uploads and for live streaming; it can be picked in the send window or in the streaming bar, and choosing it also sets its rotation and color mode. A warning is shown when the animation size does not match the board.
+
+The key is stored in the database and never sent back to the browser: when editing, leave it empty to keep it. A board without a key uses `ESP_API_KEY`. Host names are resolved by the server, and only local-network addresses are accepted. The **Manual (IP)** entry keeps the previous behavior: address, port and key typed in the window, without saving them.
+
 ## ESPHome services
 
 Default service names (configurable with environment variables):
@@ -71,6 +77,8 @@ The backend keeps both saved animations and streaming endpoints. Streaming does 
 ## Security and public deployment
 
 The application currently has **no built-in user authentication or authorization**. ESPHome API keys are powerful device credentials. Keep the service on a trusted LAN or protect it with an authenticated reverse proxy/VPN before allowing remote access. Do not expose port 9900 directly to the public Internet.
+
+Saved boards keep their ESPHome keys in the SQLite database: protect the `/data` volume and its backups.
 
 Never commit `.env`, database files, logs, backups, or personal deployment configuration. The public repository should contain `.env.example` and a generic `compose.yml`, not local secrets or private infrastructure details. Check the full Git history before making an existing repository public: removing a secret from the latest files does not remove it from earlier commits.
 
