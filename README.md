@@ -2,6 +2,19 @@
 
 PixelAnim is a browser-based pixel-animation editor and ESPHome streaming backend for LED matrices. It includes a frame editor, palette-based 4-bit color, a node-graph editor and live streaming.
 
+## Screenshots
+
+![Frame editor with color palette, preview and frame strip](docs/screenshots/editor.png)
+
+![Node editor: a scrolling line generated as 8 frames](docs/screenshots/nodes.png)
+
+<p>
+  <img src="docs/screenshots/send.png" alt="Send to ESPHome window with board selection" width="380">
+  <img src="docs/screenshots/boards.png" alt="Saved boards manager" width="380">
+</p>
+
+![Login screen](docs/screenshots/login.png)
+
 ## Matrix formats
 
 The backend and editor support these logical matrix sizes:

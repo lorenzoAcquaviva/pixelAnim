@@ -3,6 +3,10 @@
 All notable user-facing changes to PixelAnim are documented here.
 Versions follow [semantic versioning](https://semver.org/) (still 0.x: the data format may change).
 
+## [0.4.1] - 2026-12-13
+
+- Screenshots in the README.
+
 ## [0.4.0] - 2026-12-13
 
 - Users and roles: login with user name and password (the first account created is the administrator). *Base* users create animations and see only their own; *admin* users see every animation with its owner and manage users (create, change role or password, delete). Existing animations are assigned to the first administrator. Permissions are enforced in the interface only: the API still requires no credentials.
