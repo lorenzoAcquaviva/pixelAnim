@@ -1,0 +1,23 @@
+/* ── Utenti (users.js) ── */
+.auth-overlay { position: fixed; inset: 0; z-index: 500; display: flex; align-items: center; justify-content: center; background: var(--bg); padding: 16px; }
+.auth-box { width: 320px; max-width: 100%; display: flex; flex-direction: column; gap: 12px; padding: 24px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; }
+.auth-box .logo { text-align: center; margin-bottom: 4px; }
+.auth-title { font-size: 0.7rem; color: var(--accent); letter-spacing: 0.15em; text-align: center; }
+.auth-hint { font-size: 0.7rem; color: var(--text-dim); line-height: 1.5; }
+.auth-box label, .users-form label { display: block; font-size: 0.65rem; color: var(--text-dim); letter-spacing: 0.1em; }
+.users-form label { margin-bottom: 4px; }
+.auth-box input, .users-form input, .users-form select {
+  display: block; width: 100%; margin-top: 4px; padding: 6px 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 3px;
+  color: var(--text); font-family: var(--mono); font-size: 0.8rem; outline: none; }
+.users-form input, .users-form select { margin-top: 0; }
+.auth-status { min-height: 1.2em; font-size: 0.72rem; color: #ff3a6e; }
+.user-box { display: flex; align-items: center; gap: 6px; }
+.user-box .btn { padding: 4px 10px; }
+.role-tag { font-size: 0.6rem; color: var(--accent); letter-spacing: 0.1em; margin-left: 4px; }
+.users-modal { width: 420px; max-height: 90vh; overflow-y: auto; }
+.users-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.users-list:empty { display: none; }
+.users-form { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--border); padding-top: 12px; }
+.users-list:empty + .users-form { border-top: 0; padding-top: 0; }
+.anim-owner { color: var(--text-dim); }
+@media (max-width: 700px) { .users-modal { width: 100%; } .user-box .btn { padding: 3px 6px; font-size: 0.65rem; } }

@@ -12,6 +12,7 @@ function renderSidebar() {
       <div class="anim-meta">
         <span class="tag ${a.width === 32 ? 'w32' : (a.width === 16 ? 'w16' : 'w8')}">${a.width}×${a.height}</span>
         <span>${a.frame_count} frame${a.frame_count !== 1 ? 's' : ''}</span>
+        ${window.Auth && Auth.isAdmin() ? `<span class="anim-owner" title="Proprietario">👤 ${a.owner_name ? esc(a.owner_name) : '—'}</span>` : ''}
       </div>
       <button class="anim-del" onclick="event.stopPropagation();deleteAnimation(${a.id})" title="Elimina">✕</button>
     </div>

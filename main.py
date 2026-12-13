@@ -59,12 +59,199 @@ def init_db():
 init_db()
 
 enable_wal()
+
+# ── Utenti ────────────────────────────────────────────────────────────────────
+# Ruoli: "base" (crea animazioni e modifica le proprie) e "admin" (vede tutto, gestisce gli utenti).
+# Per ora i permessi valgono solo nell'interfaccia: le API non chiedono credenziali né token.
+
+import hashlib
+import hmac
+import secrets
+
+ROLES = ("base", "admin")
+PBKDF2_ITER = 120_000
+
+
+def init_users():
+    conn = get_db()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            password_hash TEXT NOT NULL,
+            role TEXT NOT NULL DEFAULT 'base',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    cols = [r["name"] for r in conn.execute("PRAGMA table_info(animations)")]
+    if "owner_id" not in cols:   # animazioni già esistenti: nessun proprietario (le vede l'admin)
+        conn.execute("ALTER TABLE animations ADD COLUMN owner_id INTEGER DEFAULT NULL")
+    conn.commit()
+    conn.close()
+
+init_users()
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, PBKDF2_ITER)
+    return "pbkdf2_sha256$%d$%s$%s" % (PBKDF2_ITER, salt.hex(), digest.hex())
+
+
+def check_password(password: str, stored: str) -> bool:
+    try:
+        algo, iters, salt, digest = stored.split("$")
+        if algo != "pbkdf2_sha256":
+            return False
+        calc = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), int(iters))
+        return hmac.compare_digest(calc.hex(), digest)
+    except (ValueError, TypeError):
+        return False
+
+
+def public_user(row):
+    return {"id": row["id"], "username": row["username"], "role": row["role"], "created_at": row["created_at"]}
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+class UserCreate(BaseModel):
+    username: str
+    password: str
+    role: str = "base"
+
+
+class UserUpdate(BaseModel):
+    role: Optional[str] = None        # vuoto = invariato
+    password: Optional[str] = None    # vuoto = invariata
+
+
+def checked_username(value: str) -> str:
+    name = (value or "").strip()
+    if not name or len(name) > 40:
+        raise HTTPException(400, "Nome utente obbligatorio (massimo 40 caratteri)")
+    return name
+
+
+def checked_password(value: str) -> str:
+    if len(value or "") < 6:
+        raise HTTPException(400, "La password deve avere almeno 6 caratteri")
+    return value
+
+
+def checked_role(value: str) -> str:
+    if value not in ROLES:
+        raise HTTPException(400, "Ruolo non valido (base o admin)")
+    return value
+
+
+def admin_count(conn) -> int:
+    return conn.execute("SELECT COUNT(*) FROM users WHERE role='admin'").fetchone()[0]
+
+
+@app.get("/api/auth/status")
+def auth_status():
+    """setup = True se non esiste ancora nessun utente (il primo diventa amministratore)."""
+    conn = get_db()
+    n = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+    conn.close()
+    return {"setup": n == 0}
+
+
+@app.post("/api/login")
+def login(req: LoginRequest):
+    conn = get_db()
+    row = conn.execute("SELECT * FROM users WHERE username=?", (req.username.strip(),)).fetchone()
+    conn.close()
+    if row is None or not check_password(req.password, row["password_hash"]):
+        raise HTTPException(401, "Nome utente o password errati")
+    return public_user(row)
+
+
+@app.get("/api/users")
+def list_users():
+    conn = get_db()
+    rows = conn.execute("SELECT * FROM users ORDER BY username COLLATE NOCASE").fetchall()
+    conn.close()
+    return [public_user(r) for r in rows]
+
+
+@app.get("/api/users/{user_id}")
+def get_user(user_id: int):
+    conn = get_db()
+    row = conn.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+    conn.close()
+    if row is None:
+        raise HTTPException(404, "Utente non trovato")
+    return public_user(row)
+
+
+@app.post("/api/users", status_code=201)
+def create_user(req: UserCreate):
+    name, password, role = checked_username(req.username), checked_password(req.password), checked_role(req.role)
+    conn = get_db()
+    first = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
+    if first:
+        role = "admin"                 # il primo utente è sempre amministratore
+    try:
+        cur = conn.execute("INSERT INTO users(username,password_hash,role) VALUES(?,?,?)",
+                           (name, hash_password(password), role))
+    except sqlite3.IntegrityError:
+        conn.close()
+        raise HTTPException(409, "Nome utente già in uso")
+    if first:                          # le animazioni create prima degli utenti passano al primo admin
+        conn.execute("UPDATE animations SET owner_id=? WHERE owner_id IS NULL", (cur.lastrowid,))
+    conn.commit()
+    row = conn.execute("SELECT * FROM users WHERE id=?", (cur.lastrowid,)).fetchone()
+    conn.close()
+    return public_user(row)
+
+
+@app.put("/api/users/{user_id}")
+def update_user(user_id: int, req: UserUpdate):
+    conn = get_db()
+    row = conn.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+    if row is None:
+        conn.close()
+        raise HTTPException(404, "Utente non trovato")
+    role = checked_role(req.role) if req.role else row["role"]
+    if row["role"] == "admin" and role != "admin" and admin_count(conn) <= 1:
+        conn.close()
+        raise HTTPException(400, "Deve restare almeno un amministratore")
+    pw_hash = hash_password(checked_password(req.password)) if req.password else row["password_hash"]
+    conn.execute("UPDATE users SET role=?, password_hash=? WHERE id=?", (role, pw_hash, user_id))
+    conn.commit()
+    row = conn.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+    conn.close()
+    return public_user(row)
+
+
+@app.delete("/api/users/{user_id}")
+def delete_user(user_id: int):
+    """Elimina l'utente; le sue animazioni restano senza proprietario (visibili all'admin)."""
+    conn = get_db()
+    row = conn.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+    if row is None:
+        conn.close()
+        raise HTTPException(404, "Utente non trovato")
+    if row["role"] == "admin" and admin_count(conn) <= 1:
+        conn.close()
+        raise HTTPException(400, "Deve restare almeno un amministratore")
+    conn.execute("UPDATE animations SET owner_id=NULL WHERE owner_id=?", (user_id,))
+    conn.execute("DELETE FROM users WHERE id=?", (user_id,))
+    conn.commit()
+    conn.close()
+    return {"ok": True}
 # ── Models ────────────────────────────────────────────────────────────────────
 
 class AnimationCreate(BaseModel):
     name: str
     width: int
     height: int = 8
+    owner_id: Optional[int] = None   # utente che la crea (vuoto = nessun proprietario, la vede solo l'admin)
 
 class FrameUpdate(BaseModel):
     pixels: List[List[int]]
@@ -102,8 +289,9 @@ def get_animation_or_404(conn, anim_id: int):
 def list_animations():
     conn = get_db()
     rows = conn.execute(
-        "SELECT a.*, COUNT(f.id) as frame_count FROM animations a "
+        "SELECT a.*, u.username AS owner_name, COUNT(f.id) as frame_count FROM animations a "
         "LEFT JOIN frames f ON f.animation_id = a.id "
+        "LEFT JOIN users u ON u.id = a.owner_id "
         "GROUP BY a.id ORDER BY a.updated_at DESC"
     ).fetchall()
     conn.close()
@@ -115,9 +303,13 @@ def create_animation(body: AnimationCreate):
     if (body.width, body.height) not in supported:
         raise HTTPException(400, "Supported matrix sizes are 8x8, 32x8 and 16x16")
     conn = get_db()
+    owner = body.owner_id
+    if owner is not None and not conn.execute("SELECT 1 FROM users WHERE id=?", (owner,)).fetchone():
+        conn.close()
+        raise HTTPException(400, "Utente proprietario inesistente")
     cur = conn.execute(
-        "INSERT INTO animations (name, width, height) VALUES (?, ?, ?)",
-        (body.name, body.width, body.height)
+        "INSERT INTO animations (name, width, height, owner_id) VALUES (?, ?, ?, ?)",
+        (body.name, body.width, body.height, owner)
     )
     anim_id = cur.lastrowid
     pixels = make_empty_frame(body.width, body.height)
@@ -127,7 +319,7 @@ def create_animation(body: AnimationCreate):
     )
     conn.commit()
     conn.close()
-    return {"id": anim_id, "name": body.name, "width": body.width, "height": body.height}
+    return {"id": anim_id, "name": body.name, "width": body.width, "height": body.height, "owner_id": owner}
 
 @app.patch("/api/animations/{anim_id}")
 def rename_animation(anim_id: int, body: AnimationRename):

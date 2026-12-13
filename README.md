@@ -62,6 +62,17 @@ Boards can be saved from **⚙ BOARD** in the *Send to ESPHome* window: name, IP
 
 The key is stored in the database and never sent back to the browser: when editing, leave it empty to keep it. A board without a key uses `ESP_API_KEY`. Host names are resolved by the server, and only local-network addresses are accepted. The **Manual (IP)** entry keeps the previous behavior: address, port and key typed in the window, without saving them.
 
+## Users
+
+On first start the app asks you to create the administrator account; after that, every visit requires a user name and password (passwords are stored as PBKDF2 hashes). There are two roles:
+
+- **base**: creates animations and sees and edits only their own;
+- **admin**: sees and edits every animation (the owner's name is shown in the list) and manages users from the button with their name in the header: create, change role or password, delete.
+
+A base user can change their own password from the same button. At least one administrator must always remain. Animations created before users were introduced are assigned to the first administrator when that account is created; those of a deleted user have no owner and are visible to administrators only.
+
+For now permissions apply **to the interface only**: the API does not require credentials (see [Security and public deployment](#security-and-public-deployment)).
+
 ## ESPHome services
 
 Default service names (configurable with environment variables):
@@ -76,7 +87,7 @@ The backend keeps both saved animations and streaming endpoints. Streaming does 
 
 ## Security and public deployment
 
-The application currently has **no built-in user authentication or authorization**. ESPHome API keys are powerful device credentials. Keep the service on a trusted LAN or protect it with an authenticated reverse proxy/VPN before allowing remote access. Do not expose port 9900 directly to the public Internet.
+User login only limits what the interface shows: the API **does not require authentication**, and anyone who can reach the service can read and change all data. ESPHome API keys are powerful device credentials. Keep the service on a trusted LAN or protect it with an authenticated reverse proxy/VPN before allowing remote access. Do not expose port 9900 directly to the public Internet.
 
 Saved boards keep their ESPHome keys in the SQLite database: protect the `/data` volume and its backups.
 

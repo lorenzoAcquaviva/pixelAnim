@@ -1,14 +1,20 @@
 // ── API ──────────────────────────────────────────────────────────────────────
 const api = {
+  // Solo le animazioni visibili all'utente collegato (users.js): l'admin le vede tutte,
+  // l'utente base solo le proprie. Il filtro è solo nell'interfaccia.
   async getAnimations() {
+    const user = window.Auth ? await Auth.ready : null;
+    if (!user) return [];
     const r = await fetch('/api/animations');
-    return r.json();
+    const list = await r.json();
+    return user.role === 'admin' ? list : list.filter(a => a.owner_id === user.id);
   },
   async createAnimation(name, width, height = 8) {
     const r = await fetch('/api/animations', {
       method: 'POST',
       headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({name, width: parseInt(width, 10), height: parseInt(height, 10)})
+      body: JSON.stringify({name, width: parseInt(width, 10), height: parseInt(height, 10),
+                            owner_id: window.Auth && Auth.user ? Auth.user.id : null})
     });
     return r.json();
   },

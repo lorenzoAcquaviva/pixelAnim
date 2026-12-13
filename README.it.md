@@ -62,6 +62,17 @@ Le board si salvano da **⚙ BOARD** nella finestra *Invia a ESPHome*: nome, ind
 
 La chiave resta nel database e non viene mai rimandata al browser: in modifica, lasciare il campo vuoto per mantenerla. Una board senza chiave usa `ESP_API_KEY`. I nomi host vengono risolti dal server e sono accettati solo indirizzi della rete locale. La voce **Manuale (IP)** mantiene il funzionamento precedente: indirizzo, porta e chiave scritti nella finestra, senza salvarli.
 
+## Utenti
+
+Al primo avvio l'app chiede di creare l'account amministratore; dopo, ogni accesso richiede nome utente e password (le password sono salvate come hash PBKDF2). I ruoli sono due:
+
+- **base**: crea animazioni e vede e modifica solo le proprie;
+- **admin**: vede e modifica tutte le animazioni (con il nome del proprietario nell'elenco) e gestisce gli utenti dal pulsante con il proprio nome nell'intestazione: crea, cambia ruolo o password, elimina.
+
+Un utente base può cambiare la propria password dallo stesso pulsante. Deve restare sempre almeno un amministratore. Le animazioni create prima dell'introduzione degli utenti passano al primo amministratore quando viene creato; quelle di un utente eliminato restano senza proprietario e le vedono solo gli amministratori.
+
+Per ora i permessi valgono **solo nell'interfaccia**: le API non chiedono credenziali (vedi [Sicurezza e pubblicazione](#sicurezza-e-pubblicazione)).
+
 ## Servizi ESPHome
 
 Nomi predefiniti (configurabili tramite variabili d'ambiente):
@@ -76,7 +87,7 @@ Il backend mantiene sia le animazioni salvate sia gli endpoint di streaming. Lo 
 
 ## Sicurezza e pubblicazione
 
-L'applicazione attualmente **non include autenticazione o autorizzazione utenti**. Le chiavi API ESPHome sono credenziali sensibili che consentono di controllare i dispositivi. Mantenere il servizio su una LAN fidata oppure proteggerlo con reverse proxy autenticato/VPN prima di consentire accessi remoti. Non esporre direttamente la porta 9900 su Internet.
+L'accesso con utente e password limita solo ciò che mostra l'interfaccia: le API **non richiedono autenticazione** e chiunque raggiunga il servizio può leggere e modificare tutti i dati. Le chiavi API ESPHome sono credenziali sensibili che consentono di controllare i dispositivi. Mantenere il servizio su una LAN fidata oppure proteggerlo con reverse proxy autenticato/VPN prima di consentire accessi remoti. Non esporre direttamente la porta 9900 su Internet.
 
 Le board salvate conservano le chiavi ESPHome nel database SQLite: proteggere il volume `/data` e i suoi backup.
 
